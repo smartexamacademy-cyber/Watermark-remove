@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Smart Watermark Remover (No White Patch)</title>
+    
+    <!-- PDF-Lib -->
+    <script src="https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
+
+    <style>
+        :root {
+            --primary: #EF4444; /* Red color to imply Delete/Remove */
+            --primary-hover: #DC2626;
+            --success: #10B981;
+            --bg: #FEF2F2;
+            --card-bg: #FFFFFF;
+            --text-main: #1F2937;
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; font-family: 'Segoe UI', sans-serif; }
+
+        body { background-color: var(--bg); color: var(--text-main); display: flex; justify-content: center; align-items: center; min-height: 100vh; padding: 20px; }
+
+        .container { background-color: var(--card-bg); width: 100%; max-width: 650px; padding: 30px; border-radius: 16px; box-shadow: 0 10px 30px rgba(239, 68, 68, 0.15); }
+
+        h1 { text-align: center; font-size: 26px; margin-bottom: 5px; color: var(--primary); }
+        .subtitle { text-align: center; color: #6B7280; font-size: 14px; margin-bottom: 25px; }
+
+        .drop-zone { border: 2px dashed #FCA5A5; background-color: #FEF2F2; padding: 40px 20px; text-align: center; border-radius: 12px; cursor: pointer; transition: 0.3s ease; margin-bottom: 20px; }
+        .drop-zone:hover, .drop-zone.dragover { background-color: #FEE2E2; border-color: var(--primary); }
+        .drop-zone-icon { font-size: 35px; margin-bottom: 10px; }
+        
+        .file-info { display: none; text-align: center; background-color: #D1FAE5; color: #047857; padding: 12px; border-radius: 8px; font-weight: bold; margin-bottom: 20px; border: 1px solid #10B981; }
+
+        .range-container { margin-bottom: 25px; padding: 15px; background: #F3F4F6; border-radius: 8px; border: 1px solid #E5E7EB; }
+        .range-container label { font-size: 14px; font-weight: bold; display: flex; justify-content: space-between; margin-bottom: 10px;}
+        input[type="range"] { width: 100%; cursor: pointer; }
+        
+        .btn { display: block; width: 100%; padding: 14px; border: none; border-radius: 8px; font-size: 18px; font-weight: bold; color: white; cursor: pointer; transition: 0.2s; margin-bottom: 15px; }
+        .btn-process { background-color: var(--primary); }
+        .btn-process:hover:not(:disabled) { background-color: var(--primary-hover); }
+        .btn-process:disabled { background-color: #FCA5A5; cursor: not-allowed; }
+        .btn-download { background-color: var(--success); display: none; }
+        .btn-download:hover { background-color: #059669; }
+
+        .hint-box { background: #FEF3C7; padding: 12px; border-radius: 8px; border-left: 5px solid #F59E0B; font-size: 13px; color: #92400E; margin-top: 15px; line-height: 1.5;}
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>🗑️ Smart Watermark Remover</h1>
+    <div class="subtitle">कोई सफ़ेद पट्टी नहीं! असली बैकग्राउंड के साथ Watermark 100% गायब करें</div>
+
+    <input type="file" id="pdfUpload" accept=".pdf" style="display:none">
+
+    <div class="drop-zone" id="dropZone">
+        <div class="drop-zone-icon">📥</div>
+        <div style="font-weight: 600;">अपनी NotebookLM PDF यहाँ चुनें या खींचकर लाएं</div>
+        <div style="font-size: 13px; color: #6B7280; margin-top: 5px;">Quality और Text 100% सेफ रहेंगे</div>
+    </div>
+
+    <div class="file-info" id="fileInfo">✅ फाइल तैयार है: <span id="fileName">-</span></div>
+
+    <!-- यहाँ हम तय कर सकते हैं कि लोगो वाली जगह को कितना काटना है -->
+    <div class="range-container">
+        <label>
+            <span>वाटरमार्क हटाने का एरिया सेट करें:</span> 
+            <span id="rangeValue" style="color:var(--primary);">40 Pixels</span>
+        </label>
+        <input type="range" id="cropAmount" min="20" max="100" value="40" step="5">
+        <div style="font-size:12px; color:#6B7280; margin-top:5px; text-align:center;">
+            (NotebookLM लोगो के लिए 40 से 50 सबसे बढ़िया रहता है)
+        </div>
+    </div>
+
+    <button class="btn btn-process" id="processBtn" disabled>✂️ वॉटरमार्क हटाकर साफ़ करें (Remove Logo)</button>
+
+    <button class="btn btn-download" id="downloadBtn">📥 बिलकुल साफ़ (Clean) PDF डाउनलोड करें</button>
+
+    <div class="hint-box">
+        💡 <b>यह नया सिस्टम कैसे काम करता है?</b> यह आपकी PDF में <u>कोई भी बॉक्स नहीं लगाता</u>। बल्कि, चूँकि 'NotebookLM' बिल्कुल निचले हिस्से के मार्जिन में होता है, तो यह टूल सिर्फ उस 5% खाली मार्जिन को काट (Crop) देता है। आपका पेज, स्लाइड का रंग, और क्वालिटी वैसी ही साफ़ और असली रहती है!
+    </div>
+</div>
+
+<script>
+    const dropZone = document.getElementById('dropZone');
+    const pdfUpload = document.getElementById('pdfUpload');
+    const fileInfo = document.getElementById('fileInfo');
+    const fileNameDisplay = document.getElementById('fileName');
+    const processBtn = document.getElementById('processBtn');
+    const downloadBtn = document.getElementById('downloadBtn');
+    
+    const cropAmountSlider = document.getElementById('cropAmount');
+    const rangeValueDisplay = document.getElementById('rangeValue');
+
+    let originalFile = null;
+    let finalOutputBlobUrl = null;
+
+    // Range Slider अपडेट करें
+    cropAmountSlider.addEventListener('input', (e) => {
+        rangeValueDisplay.textContent = `${e.target.value} Pixels`;
+    });
+
+    // फाइल चुनें
+    function handleFiles(files) {
+        if (files.length > 0 && files[0].type === "application/pdf") {
+            originalFile = files[0];
+            fileInfo.style.display = 'block';
+            fileNameDisplay.textContent = originalFile.name;
+            processBtn.disabled = false;
+            downloadBtn.style.display = 'none';
+            processBtn.innerHTML = "✂️ वॉटरमार्क हटाकर साफ़ करें (Remove Logo)";
+        } else {
+            alert('कृपया सिर्फ PDF फाइल चुनें!');
+        }
+    }
+
+    dropZone.addEventListener('click', () => pdfUpload.click());
+    pdfUpload.addEventListener('change', (e) => handleFiles(e.target.files));
+
+    dropZone.addEventListener('dragover', (e) => { e.preventDefault(); dropZone.classList.add('dragover'); });
+    dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
+    dropZone.addEventListener('drop', (e) => { e.preventDefault(); dropZone.classList.remove('dragover'); handleFiles(e.dataTransfer.files); });
+
+    // 2. प्रोसेस करना 
+    processBtn.addEventListener('click', async () => {
+        processBtn.disabled = true;
+        processBtn.innerHTML = "प्रोसेस चल रहा है (Wait)...";
+        downloadBtn.style.display = 'none';
+        
+        // यूज़र द्वारा सेलेक्ट किया हुआ Crop Size 
+        const amountToCropFromBottom = parseInt(cropAmountSlider.value);
+        
+        try {
+            await CleanLogoPureRemoval(originalFile, amountToCropFromBottom);
+        } catch (error) {
+            console.error(error);
+            alert("तकनीकी समस्या आ गई है। कृपया पेज रीलोड करके फिर कोशिश करें।");
+            processBtn.disabled = false;
+            processBtn.innerHTML = "✂️ वॉटरमार्क हटाकर साफ़ करें (Remove Logo)";
+        }
+    });
+
+    // 3. 🚨 MAGIC HERE 🚨 : स्मार्ट क्रॉप सिस्टम (नो बॉक्स/नो पैच)
+    async function CleanLogoPureRemoval(file, trimBottomPixels) {
+        const { PDFDocument } = PDFLib;
+
+        // फाइल मेमोरी में लोड करें
+        const arrayBuffer = await file.arrayBuffer();
+        const pdfDoc = await PDFDocument.load(arrayBuffer);
+        
+        const pages = pdfDoc.getPages();
+
+        // हर स्लाइड (पेज) पर लूप चलाएं
+        pages.forEach((page) => {
+            // पेज की असली लंबाई-चौड़ाई प्राप्त करें
+            const { width, height } = page.getSize();
+            
+            /*
+               PDF-lib में पेज की ऊँचाई bottom से top की ओर गिनी जाती है (Y-axis 0 मतलब सबसे नीचे)।
+               हम लोगो (NotebookLM) वाले सबसे निचले हिस्से (Bottom margin) को ट्रिम कर देंगे।
+               यहाँ 'setCropBox' उस खाली हिस्से को हमेशा के लिए फाइल से अलग कर देता है।
+            */
+            
+            // X-अक्ष (बाएं), Y-अक्ष (नीचे से), चौड़ाई (पूरा चौड़ा), नई ऊँचाई (हल्का सा छोटा)
+            page.setCropBox(0, trimBottomPixels, width, height - trimBottomPixels);
+            
+            // किसी-किसी PDF व्यूअर के लिए MediaBox भी सेट करना ज़रुरी होता है 
+            page.setMediaBox(0, trimBottomPixels, width, height - trimBottomPixels);
+        });
+
+        // साफ़-सुथरी (Clean) PDF को सेव करें
+        const pdfBytes = await pdfDoc.save();
+        const blob = new Blob([pdfBytes], { type: "application/pdf" });
+        finalOutputBlobUrl = URL.createObjectURL(blob);
+        
+        // UI को बदल दें 
+        processBtn.innerHTML = "✅ काम 100% पूरा हुआ!";
+        downloadBtn.style.display = "block";
+    }
+
+    // 4. डाउनलोड फाइल 
+    downloadBtn.addEventListener('click', () => {
+        if (!finalOutputBlobUrl) return;
+        const link = document.createElement('a');
+        link.href = finalOutputBlobUrl;
+        
+        const cleanName = originalFile.name.replace('.pdf', '');
+        link.download = `${cleanName}_PureClean_NoWatermark.pdf`;
+        link.click();
+    });
+</script>
+
+</body>
+</html>
